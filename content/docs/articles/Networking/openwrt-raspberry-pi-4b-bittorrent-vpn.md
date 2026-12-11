@@ -634,8 +634,9 @@ phone sends its queries, and got the same answer.
 A few notes on this:
 
 - **The port stays in the URL.** A DNS name only points to an address, not to a port. Without `:8080`, the browser
-  connects to port 80 of the router, which is LuCI. Getting rid of the port would need a reverse proxy on port 80
-  which distinguishes the names, and that is not part of this article.
+  connects to port 80 of the router, which is LuCI. Getting rid of the port needs a reverse proxy which
+  distinguishes the names. I added one later, see
+  [HTTPS for All Services with a Reverse Proxy](openwrt-raspberry-pi-4b-reverse-proxy-https).
 - **qBittorrent accepts the new name.** qBittorrent can check the name in the `Host` header of each request. On my
   installation, the list of allowed names is `*` (`WebUI\ServerDomains=*` in `qBittorrent.conf`), so any name
   works. If a name is rejected, Tools → Options → **Web UI** → "Server domains" is the place to look.

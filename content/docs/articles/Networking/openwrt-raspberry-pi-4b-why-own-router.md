@@ -82,12 +82,13 @@ These are the features running on my router today, each with the article which d
 | BitTorrent through a VPN | Downloads leave the house only through a VPN tunnel | [BitTorrent through a VPN](openwrt-raspberry-pi-4b-bittorrent-vpn) |
 | Windows file share | The downloads appear as a network drive and on the TV | [A Windows File Share with ksmbd](openwrt-raspberry-pi-4b-file-share-ksmbd) |
 | Git server | My own repositories with a web interface | [Gitea](openwrt-raspberry-pi-4b-gitea) |
+| LibreChat | A chat interface for AI models, hosted at home on a separate PC in the LAN | [LibreChat](openwrt-raspberry-pi-4b-librechat) |
+| Reverse proxy | HTTPS and proper names for all web interfaces at home | [HTTPS for All Services with a Reverse Proxy](openwrt-raspberry-pi-4b-reverse-proxy-https) |
 
 And these are planned or worth considering, but not running yet:
 
 | Feature | Why it might be interesting | Status |
 |---|---|---|
-| LibreChat | A chat interface for AI models, hosted at home on a separate PC in the LAN | [In progress](openwrt-raspberry-pi-4b-librechat) |
 | A Wi-Fi network in another country | A separate VLAN whose traffic exits through a WireGuard tunnel abroad | [Planned](wifi-network-in-another-country) |
 | Guest network | Visitors get Internet, but no access to the LAN | Idea |
 | Ad and tracker blocking | DNS based blocking for every device, for example with `adblock` | Idea |

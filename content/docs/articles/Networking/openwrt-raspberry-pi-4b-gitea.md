@@ -550,8 +550,9 @@ broken test.
 
 ## Open points
 
-- **Plain HTTP.** Passwords and session cookies travel unencrypted through the LAN, Git itself uses SSH. This is the
-  same trade-off as with LibreChat, and a reverse proxy with HTTPS would be the fix.
+- **Plain HTTP.** On `http://gitea.lan/`, passwords and session cookies travel unencrypted through the LAN, Git itself
+  uses SSH. Since December 2026, Gitea also has an address with HTTPS, as described in
+  [HTTPS for All Services with a Reverse Proxy](openwrt-raspberry-pi-4b-reverse-proxy-https).
 - **Backups.** Nothing backs up `/opt/gitea` yet. `config/app.ini` holds the secret keys of Gitea, and losing it
   invalidates all sessions and tokens. A nightly backup, for example with `gitea dump`, is the next step.
 - **CI.** Gitea Actions with `act_runner` is a later step. The runner needs internet access to fetch its images and

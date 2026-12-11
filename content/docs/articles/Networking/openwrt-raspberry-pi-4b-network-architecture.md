@@ -1,12 +1,12 @@
 ---
-weight: 14
+weight: 15
 title: "OpenWrt on a Raspberry PI 4B: Network Architecture"
 aiAssisted: true
 ---
 # OpenWrt on a Raspberry PI 4B: Network Architecture
 
 {{% hint info %}}
-**Status as of November 2026**, OpenWrt 25.12.5 with kernel 6.12.94. This page shows the network of the router as a
+**Status as of December 2026**, OpenWrt 25.12.5 with kernel 6.12.94. This page shows the network of the router as a
 whole, across all parts of the series, and I update it together with every other part. Planned parts which are not
 running yet are marked as such.
 {{% /hint %}}
@@ -17,8 +17,8 @@ Each part of this series describes one piece of my router, after the introductio
 [WireGuard Server](openwrt-raspberry-pi-4b-wireguard),
 [BitTorrent through a VPN](openwrt-raspberry-pi-4b-bittorrent-vpn), the
 [Windows File Share with ksmbd](openwrt-raspberry-pi-4b-file-share-ksmbd),
-[Gitea](openwrt-raspberry-pi-4b-gitea)
-and [LibreChat](openwrt-raspberry-pi-4b-librechat). Every one of them adds a network, a firewall zone, a rule or a name, and
+[Gitea](openwrt-raspberry-pi-4b-gitea), [LibreChat](openwrt-raspberry-pi-4b-librechat) and
+[HTTPS for All Services with a Reverse Proxy](openwrt-raspberry-pi-4b-reverse-proxy-https). Every one of them adds a network, a firewall zone, a rule or a name, and
 after a few parts, I found it hard to keep the whole picture in my head. This page puts everything in one place: the
 networks and their addresses, the firewall zones and what may pass between them, where names are resolved, which
 services the router offers on which network, and the servers in the LAN, in my case a NAS and a small PC with
@@ -77,6 +77,8 @@ this router.
 - **Docker network.** A bridge plus a subnet which Docker manages. In the default mode, Docker masquerades the
   containers' traffic and protects their addresses. In the routed mode, it does neither, and the router simply routes
   to the containers.
+- **Reverse proxy.** A [server](https://en.wikipedia.org/wiki/Reverse_proxy) in front of other web servers. It accepts
+  the HTTPS connection and passes the request on to the right service, depending on the name in the address.
 - **Kill switch.** A rule which only lets the VPN traffic out, so that nothing leaks if the VPN breaks down.
 
 ## The whole picture
@@ -126,9 +128,11 @@ flowchart TB
   docker0["docker0 - zone docker<br/>172.17.0.1/16<br/>no containers"]
   gluetun["br-torrent - zone torrent<br/>10.0.200.0/24<br/>gluetun + qBittorrent<br/>10.0.200.2"]
   gitea["br-gitea - zone gitea<br/>10.0.203.0/24<br/>gitea<br/>10.0.203.2"]
+  proxy["br-proxy - zone proxy<br/>10.0.204.0/24<br/>Traefik<br/>10.0.204.2"]
   fw --- docker0
   fw --- gluetun
   fw --- gitea
+  fw --- proxy
   gluetun -. "WireGuard tunnel to Proton<br/>UDP 51820, the only way out" .-> wan["eth1 - zone wan"]
   wan --- proton["ProtonVPN<br/>P2P server"]
 {{< /mermaid >}}
@@ -157,6 +161,7 @@ A few things are worth pointing out:
 | Docker default | `docker0` | `172.17.0.0/16`, unused | none | [Docker](openwrt-raspberry-pi-4b-docker) |
 | torrent | `br-torrent` | `10.0.200.0/24`, gluetun `.2` | none | [BitTorrent](openwrt-raspberry-pi-4b-bittorrent-vpn) |
 | gitea | `br-gitea` | `10.0.203.0/24`, Gitea `.2` | none | [Gitea](openwrt-raspberry-pi-4b-gitea) |
+| proxy | `br-proxy` | `10.0.204.0/24`, Traefik `.2` | none | [Reverse Proxy](openwrt-raspberry-pi-4b-reverse-proxy-https) |
 
 The numbering follows a simple scheme of mine: `10.0.0.0/24` is the LAN, `10.0.1.0/24` the tunnel, and the Docker
 networks start at `10.0.200.0/24` and count up. They are outside of Docker's own address pools, so Docker never hands
@@ -178,6 +183,7 @@ no zone covers.
 | `docker` | `docker` (`docker0`) | accept | accept | accept | to `wan` | - |
 | `torrent` | device `br-torrent` | reject | accept | reject | - | - |
 | `gitea` | device `br-gitea` | reject | accept | reject | - | - |
+| `proxy` | device `br-proxy` | reject | accept | reject | - | - |
 
 This is what may pass between the zones. The thick lines are forwardings, which allow everything, the dashed lines
 are rules, which allow single ports only:
@@ -189,6 +195,7 @@ flowchart TB
   docker["docker<br/>172.17.0.0/16"]
   torrent["torrent<br/>10.0.200.0/24"]
   gitea["gitea<br/>10.0.203.0/24"]
+  proxy["proxy<br/>10.0.204.0/24"]
   wan["wan"]
   inet(("Internet"))
   vpn ==> lan
@@ -199,6 +206,12 @@ flowchart TB
   vpn -. "TCP 8080" .-> torrent
   lan -. "TCP 80, 22" .-> gitea
   vpn -. "TCP 80, 22" .-> gitea
+  lan -. "TCP 80, 443" .-> proxy
+  vpn -. "TCP 80, 443" .-> proxy
+  proxy -. "TCP 80<br/>LibreChat only" .-> lan
+  proxy -. "TCP 80" .-> gitea
+  proxy -. "TCP 8080" .-> torrent
+  proxy -. "TCP 443, DNS<br/>for the certificate" .-> wan
   torrent -. "UDP 51820 to Proton only<br/>the VPN tunnel out" .-> wan
   wan --- inet
 {{< /mermaid >}}
@@ -219,6 +232,13 @@ The custom rules in detail:
 | `Allow-Gitea-SSH` | `lan` | `gitea` | TCP 22 on `10.0.203.2` | [Gitea](openwrt-raspberry-pi-4b-gitea) |
 | `Allow-Gitea-Web-VPN` | `vpn` | `gitea` | TCP 80 on `10.0.203.2` | [Gitea](openwrt-raspberry-pi-4b-gitea) |
 | `Allow-Gitea-SSH-VPN` | `vpn` | `gitea` | TCP 22 on `10.0.203.2` | [Gitea](openwrt-raspberry-pi-4b-gitea) |
+| `Allow-Proxy` | `lan` | `proxy` | TCP 80 and 443 on `10.0.204.2` | [Reverse Proxy](openwrt-raspberry-pi-4b-reverse-proxy-https) |
+| `Allow-Proxy-VPN` | `vpn` | `proxy` | TCP 80 and 443 on `10.0.204.2` | [Reverse Proxy](openwrt-raspberry-pi-4b-reverse-proxy-https) |
+| `Allow-Proxy-Internet-HTTPS` | `proxy` | `wan` | TCP 443, IPv4, Let's Encrypt and Route 53 | [Reverse Proxy](openwrt-raspberry-pi-4b-reverse-proxy-https) |
+| `Allow-Proxy-Internet-DNS` | `proxy` | `wan` | TCP and UDP 53, IPv4 | [Reverse Proxy](openwrt-raspberry-pi-4b-reverse-proxy-https) |
+| `Allow-Proxy-LibreChat` | `proxy` | `lan` | TCP 80 on `10.0.0.196` | [Reverse Proxy](openwrt-raspberry-pi-4b-reverse-proxy-https) |
+| `Allow-Proxy-Gitea` | `proxy` | `gitea` | TCP 80 on `10.0.203.2` | [Reverse Proxy](openwrt-raspberry-pi-4b-reverse-proxy-https) |
+| `Allow-Proxy-Torrent` | `proxy` | `torrent` | TCP 8080 on `10.0.200.2` | [Reverse Proxy](openwrt-raspberry-pi-4b-reverse-proxy-https) |
 | `Masquerade-VPN-IPv6` | `vpn` | `wan` | NAT rule: masquerade `fd12:3456:789a:ff::/64` | [WireGuard](openwrt-raspberry-pi-4b-wireguard) |
 
 Apart from these, the `wan` zone has the rules OpenWrt ships: `Allow-DHCP-Renew`, `Allow-Ping`, `Allow-IGMP`,
@@ -238,6 +258,7 @@ interact.
 | `wan`, IPv6 | Masquerading of `fd12:3456:789a:ff::/64` only | The tunnel's ULA addresses have no route to the internet. The LAN keeps its public addresses |
 | Docker, `torrent` | DNAT `10.0.0.1:8080` to `10.0.200.2:8080` | The web interface of qBittorrent on the router's LAN address |
 | Docker, `gitea` | none, routed mode | The LAN reaches `10.0.203.2` directly, on the standard ports 80 and 22 |
+| Docker, `proxy` | none, routed mode | The LAN reaches `10.0.204.2` directly, on the standard ports 80 and 443 |
 
 ## Name resolution
 
@@ -253,7 +274,7 @@ flowchart LR
     outside["Phone on the<br/>mobile network"]
   end
   subgraph pi["Router"]
-    dnsmasq["dnsmasq<br/>10.0.0.1:53, 10.0.1.1:53<br/>*.lan from the DHCP leases<br/>router.lan, nas.lan<br/>gitea.lan = 10.0.203.2<br/>torrent.lan = 10.0.0.1<br/>chat.lan = 10.0.0.196"]
+    dnsmasq["dnsmasq<br/>10.0.0.1:53, 10.0.1.1:53<br/>*.lan from the DHCP leases<br/>router.lan, nas.lan<br/>gitea.lan = 10.0.203.2<br/>torrent.lan = 10.0.0.1<br/>chat.lan = 10.0.204.2<br/>*.home.example.com = 10.0.204.2"]
     avahi["Avahi, mDNS<br/>router.local<br/>on br-lan only"]
     dockerdns["Docker's embedded DNS<br/>127.0.0.11"]
   end
@@ -272,8 +293,9 @@ flowchart LR
 - **dnsmasq** is the DNS server for the LAN and the tunnel. It knows every device which got its address via DHCP as
   `<name>.lan`, the router itself as `router.lan`, and three static entries: `gitea.lan` points to the container
   directly, `torrent.lan` to the router's LAN address, where Docker publishes the web interface, and `chat.lan` to
-  the LibreChat server in the LAN. Everything else it
-  forwards to the DNS servers of the provider. In LuCI, the static entries are in Network → DHCP and DNS →
+  the reverse proxy, which redirects it to the HTTPS address of LibreChat. A wildcard entry points every name below
+  `home.example.com`, such as `gitea.home.example.com`, to the reverse proxy as well, but not `home.example.com`
+  itself. Everything else it forwards to the DNS servers of the provider. In LuCI, the static entries are in Network → DHCP and DNS →
   **Hostnames**.
 - **The short name without `.lan`** only works in the LAN. DHCP hands out `lan` as the search domain, so `router` is
   completed to `router.lan`. The phone in the tunnel does not get the search domain and needs the full name.
@@ -283,7 +305,8 @@ flowchart LR
   of its network, and its zone rejects input to the router anyway. gluetun brings its own resolver, which sends all
   queries through the Proton tunnel.
 - **Route 53** holds the public name `home.example.com`, which ddns-scripts keeps pointed at the WAN addresses. Only
-  the WireGuard clients need it, to find the router from the outside.
+  the WireGuard clients need it, to find the router from the outside. The subdomains do not exist there. Only while the
+  certificate is renewed, the proxy creates the TXT record `_acme-challenge.home.example.com` for a minute or two.
 
 ## Services on the router
 
@@ -299,8 +322,9 @@ flowchart LR
 | ksmbd, SMB | 445 | `br-lan`, `wg0` | `lan`, `vpn` |
 | Avahi, mDNS | UDP 5353 | `br-lan` | `lan` |
 | minidlna, DLNA | 8200, UDP 1900 | `br-lan` | `lan` |
-| qBittorrent web interface | 8080 | `10.0.0.1`, via Docker's DNAT | `lan`, `vpn` |
-| Gitea | 80, 22 | `10.0.203.2`, the container | `lan`, `vpn` |
+| qBittorrent web interface | 8080 | `10.0.0.1`, via Docker's DNAT | `lan`, `vpn`, `proxy` |
+| Gitea | 80, 22 | `10.0.203.2`, the container | `lan`, `vpn`, port 80 also from `proxy` |
+| Traefik, the reverse proxy | 80, 443 | `10.0.204.2`, the container | `lan`, `vpn` |
 
 It is worth mentioning that "listens on every interface" does not mean "reachable from everywhere". The zone policy
 decides about input to the router, and the `wan` zone rejects everything except WireGuard and the shipped rules. The
@@ -452,39 +476,40 @@ The second server in my LAN is a Lenovo ThinkCentre M90q, a tiny PC with Ubuntu 
 with two Docker networks and zones of its own, but MongoDB, which LibreChat needs, no longer runs on the CPU of the
 PI 4 in a current version. On a separate PC, LibreChat's own compose file runs as it is.
 
-For the router, it is a device in the LAN like the NAS, and the same three points from above apply:
+For the router, it is a device in the LAN like the NAS. The browsers do not talk to it directly, but through the
+[reverse proxy](openwrt-raspberry-pi-4b-reverse-proxy-https) on the router, which adds HTTPS:
 
 {{< mermaid >}}
 flowchart LR
   phone["Phone<br/>10.0.1.2"] -. "WireGuard tunnel" .-> wg0
   lanc["Devices in the LAN"]
   subgraph pi["Router"]
-    wg0["wg0 - zone vpn"] -- "forwarding<br/>vpn to lan" --> brlan["br-lan - zone lan"]
-    dns["dnsmasq<br/>chat.lan = 10.0.0.196"]
+    wg0["wg0 - zone vpn"] -- "HTTPS" --> proxy["Traefik - zone proxy<br/>10.0.204.2"]
+    dns["dnsmasq<br/>*.home.example.com<br/>= 10.0.204.2"]
   end
-  brlan -- "TCP 80" --> chatpc["LibreChat server<br/>10.0.0.196<br/>gateway 10.0.0.1"]
-  lanc -- "TCP 80, directly" --> chatpc
-  phone -. "chat.lan?" .-> dns
-  lanc -. "chat.lan?" .-> dns
+  lanc -- "HTTPS" --> proxy
+  proxy -- "TCP 80" --> chatpc["LibreChat server<br/>10.0.0.196<br/>gateway 10.0.0.1"]
+  phone -. "chat.home.example.com?" .-> dns
+  lanc -. "chat.home.example.com?" .-> dns
 {{< /mermaid >}}
 
-- **The address and the name.** The router has a static lease for the server, `10.0.0.196`, and a static DNS entry
-  `chat` in Network → DHCP and DNS → **Hostnames**, which dnsmasq answers as `chat.lan`.
-- **The tunnel.** The forwarding from `vpn` to `lan` already covers the server. Unlike Gitea and qBittorrent in the
-  Docker networks of the router, LibreChat needs no traffic rule of its own.
+- **The address and the name.** The router has a static lease for the server, `10.0.0.196`. The name
+  `chat.home.example.com` leads to the proxy, and the old name `chat.lan` is redirected to it.
+- **The way to the server.** The rule `Allow-Proxy-LibreChat` lets the proxy reach port 80 of the server, and nothing
+  else in the LAN. The server itself still answers at `http://10.0.0.196`, from the LAN directly and from the tunnel
+  through the forwarding from `vpn` to `lan`.
 - **Its own firewall.** The server runs `ufw`, which only allows SSH from the LAN. LibreChat is reachable from the
-  tunnel anyway, because Docker publishes its port 80 with rules of its own, which come before the rules of `ufw`.
+  proxy and the tunnel anyway, because Docker publishes its port 80 with rules of its own, which come before the rules of `ufw`.
 - **The internet.** There is no port forwarding to the server, and the zone `wan` drops everything towards the LAN.
 
-Please note, LibreChat runs on plain HTTP, without a certificate. The address has to be typed in full, as
-`http://chat.lan`. With only `chat.lan`, Chrome on Android starts a Google search instead, because `.lan` is not a
-top-level domain it knows. The [LibreChat article](openwrt-raspberry-pi-4b-librechat) explains this in detail, what
-I tried instead, and why the server rejects port 443 so that the browser falls back to HTTP without waiting.
+The [LibreChat article](openwrt-raspberry-pi-4b-librechat) describes the server itself, and what plain HTTP meant before
+the proxy was there.
 
 ## Summary
 
-The router connects six networks: the WAN, the LAN, the WireGuard tunnel, Docker's default bridge, and one Docker
-network each for BitTorrent and Gitea. Each of them is a firewall zone, and apart from the LAN and the tunnel, every
+The router connects seven networks: the WAN, the LAN, the WireGuard tunnel, Docker's default bridge, and one Docker
+network each for BitTorrent, Gitea and the reverse proxy. Each of them is a firewall zone, and apart from the LAN and the tunnel, every
 zone gets exactly the ports it needs and nothing more. Names are resolved by dnsmasq for the LAN and the tunnel, and
-the servers in the LAN, my NAS and the LibreChat server at `http://chat.lan`, are reachable through WireGuard as long
-as their own firewalls accept the tunnel's addresses.
+the servers in the LAN, my NAS and the LibreChat server, are reachable through WireGuard as long as their own firewalls
+accept the tunnel's addresses. The web interfaces of LibreChat, Gitea and qBittorrent share one reverse proxy with HTTPS,
+under names which only exist at home.

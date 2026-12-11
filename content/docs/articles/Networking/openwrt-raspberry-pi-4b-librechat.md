@@ -8,7 +8,9 @@ aiAssisted: true
 {{% hint info %}}
 **Built in November 2026** on a Lenovo ThinkCentre M90q with Ubuntu 26.04.1 LTS, kernel 7.0.0, Docker 29.10.0,
 Docker Compose v5.8.0 and LibreChat v0.8.9. Updated in December 2026: the models come from the Claude API of
-Anthropic, and the first chat works.
+Anthropic, and the first chat works. LibreChat is now opened at an address with HTTPS, which is described in
+[HTTPS for All Services with a Reverse Proxy](openwrt-raspberry-pi-4b-reverse-proxy-https). This article still shows the
+setup with plain HTTP, which works without a domain and is what the proxy builds on.
 {{% /hint %}}
 
 This part of the series is about [LibreChat](https://www.librechat.ai/), an open source web interface for chatting
@@ -392,7 +394,13 @@ name works there as well.
 
 ## Plain HTTP, and why `http://` has to be typed
 
-LibreChat runs on plain HTTP, there is no certificate. This has three consequences which everybody using it notices.
+{{% hint info %}}
+This section describes LibreChat without a proxy. With the
+[reverse proxy](openwrt-raspberry-pi-4b-reverse-proxy-https) on the router, none of the three points applies anymore.
+{{% /hint %}}
+
+On its own, LibreChat runs on plain HTTP, without a certificate. This has three consequences which everybody using it
+notices.
 
 ### 1. The browser searches instead of opening the page
 
@@ -454,6 +462,9 @@ So I went back to `chat.lan` and plain HTTP. A domain of my own with Let's Encry
 server would remove all three consequences above, and it would also allow the login with Google. It costs money every
 year, and for now, typing `http://` is good enough.
 
+(Note: This was the state in November 2026. I already had a domain for the dynamic DNS of the router, and in December, I
+used it for exactly this, see [HTTPS for All Services with a Reverse Proxy](openwrt-raspberry-pi-4b-reverse-proxy-https))
+
 ## Tests
 
 | Test | Result |
@@ -462,6 +473,7 @@ year, and for now, typing `http://` is good enough.
 | Log of LibreChat after the start | No errors, `Server listening on all interfaces at port 3080` |
 | `http://chat.lan` from the PC in the LAN | The login page |
 | `http://chat.lan` from the phone through the WireGuard tunnel | The login page |
+| `https://chat.home.example.com` through the reverse proxy | The login page, with a trusted certificate |
 | Port 3080 after the change to port 80 | Connection refused |
 | `https://chat.lan` | Connection refused right away, no waiting |
 | Reboot of the server | All five containers back without any action, the login page answers |
@@ -486,6 +498,7 @@ year, and for now, typing `http://` is good enough.
 
 LibreChat runs on a small separate PC in my LAN instead of the router, with LibreChat's own compose file and an
 override for the stable image and port 80. The router gives it a fixed address, the name `chat.lan` and access
-through WireGuard, without a single new firewall rule. Since there is no certificate, the address has to be typed as
-`http://chat.lan`, and the login cookie must not be marked Secure. The models come from the Claude API of Anthropic:
+through WireGuard, without a single new firewall rule. Without a certificate, the address has to be typed as
+`http://chat.lan`, and the login cookie must not be marked Secure. The
+[reverse proxy](openwrt-raspberry-pi-4b-reverse-proxy-https) I added later removes both limits. The models come from the Claude API of Anthropic:
 Claude Haiku, Sonnet and Opus 5.5, paid per use, with an API key which is only stored on the server.

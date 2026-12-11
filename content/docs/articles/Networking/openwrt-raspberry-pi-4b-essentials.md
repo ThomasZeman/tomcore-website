@@ -12,7 +12,8 @@ is explained in the introduction [Why Run Your Own Router](openwrt-raspberry-pi-
 [Docker](openwrt-raspberry-pi-4b-docker), [Dynamic DNS with AWS Route 53](openwrt-raspberry-pi-4b-ddns-route53),
 [WireGuard Server](openwrt-raspberry-pi-4b-wireguard), [BitTorrent through a VPN](openwrt-raspberry-pi-4b-bittorrent-vpn),
 [A Windows File Share with ksmbd](openwrt-raspberry-pi-4b-file-share-ksmbd),
-[Gitea](openwrt-raspberry-pi-4b-gitea) and [LibreChat](openwrt-raspberry-pi-4b-librechat) are available as well.
+[Gitea](openwrt-raspberry-pi-4b-gitea), [LibreChat](openwrt-raspberry-pi-4b-librechat) and
+[HTTPS for All Services with a Reverse Proxy](openwrt-raspberry-pi-4b-reverse-proxy-https) are available as well.
 [Network Architecture](openwrt-raspberry-pi-4b-network-architecture) shows how they fit together. The VLAN that
 exits in another country is described in [A Wi-Fi Network in Another Country](wifi-network-in-another-country).
 {{% /hint %}}
@@ -836,6 +837,8 @@ The other parts of this series:
   sure the containers cannot take away the memory the router needs.
 - [A Windows File Share with ksmbd](openwrt-raspberry-pi-4b-file-share-ksmbd) and
   [LibreChat](openwrt-raspberry-pi-4b-librechat).
+- [HTTPS for All Services with a Reverse Proxy](openwrt-raspberry-pi-4b-reverse-proxy-https): one certificate and proper names for
+  all web interfaces at home.
 - [Network Architecture](openwrt-raspberry-pi-4b-network-architecture): all networks, zones and names in one place.
 - The second Wi-Fi network on VLAN 2 whose traffic leaves through a WireGuard tunnel in another country, as
   described in the article [A Wi-Fi Network in Another Country](wifi-network-in-another-country).

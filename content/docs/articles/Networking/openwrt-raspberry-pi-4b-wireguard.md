@@ -274,7 +274,8 @@ already masquerades everything that leaves through it (IPv4 Masquerading), inclu
 Please note, `lan` and `wan` do not include the services which run in Docker networks with zones of their own. From
 the tunnel, those need rules of their own, which are optional and described in the respective articles:
 `Allow-Torrent-WebUI-VPN` in the [BitTorrent article](openwrt-raspberry-pi-4b-bittorrent-vpn),
-and `Allow-Gitea-Web-VPN` and `Allow-Gitea-SSH-VPN` in the [Gitea article](openwrt-raspberry-pi-4b-gitea).
+`Allow-Gitea-Web-VPN` and `Allow-Gitea-SSH-VPN` in the [Gitea article](openwrt-raspberry-pi-4b-gitea), and
+`Allow-Proxy-VPN` in the [article about the reverse proxy](openwrt-raspberry-pi-4b-reverse-proxy-https).
 [LibreChat](openwrt-raspberry-pi-4b-librechat) runs on a separate PC in the LAN, so the forwarding to `lan` already
 covers it.
 
@@ -515,7 +516,7 @@ AllowedIPs = 10.0.0.0/16, fd12:3456:789a::/48
 ```
 
 `10.0.0.0/16` covers the LAN `10.0.0.0/24`, the tunnel `10.0.1.0/24` and the Docker networks on the router, such as
-`10.0.200.0/24` for BitTorrent and `10.0.203.0/24` for Gitea, in one entry. The /48 is the whole ULA prefix, so it
+`10.0.200.0/24` for BitTorrent, `10.0.203.0/24` for Gitea and `10.0.204.0/24` for the reverse proxy, in one entry. The /48 is the whole ULA prefix, so it
 covers the ULA addresses of the LAN (`fd12:3456:789a::/64`) and of the tunnel (`fd12:3456:789a:ff::/64`). The public
 prefix of the LAN, `2001:db8:1234::/64`, is not part of the list on purpose. As described in the Essentials article,
 the provider can hand out a different prefix after a reconnect, and the client configuration is fixed.

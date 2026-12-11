@@ -8,7 +8,8 @@ aiAssisted: true
 {{% hint info %}}
 **Set up and tested in October 2026** on OpenWrt 25.12.5 with kernel 6.12.94 and ddns-scripts 2.8.4-8. This part of
 the series builds on the Essentials. The name is the endpoint of the
-[WireGuard Server](openwrt-raspberry-pi-4b-wireguard).
+[WireGuard Server](openwrt-raspberry-pi-4b-wireguard), and its subdomains are used for
+[HTTPS for All Services with a Reverse Proxy](openwrt-raspberry-pi-4b-reverse-proxy-https).
 {{% /hint %}}
 
 In [OpenWrt on a Raspberry PI 4B: Essentials](openwrt-raspberry-pi-4b-essentials) I described how the PI gets its
@@ -691,3 +692,7 @@ is rebuilt into every new image by owut.
 With one small package and a narrowly scoped IAM user, the router keeps an A and an AAAA record in Route 53 up to
 date without any additional service. The name is the endpoint of the WireGuard server, which is the topic of
 [the next part](openwrt-raspberry-pi-4b-wireguard).
+
+The same domain and hosted zone are also good for something else: a certificate for the web interfaces at home. How
+services such as Gitea get a name like `gitea.home.example.com` and HTTPS, without being reachable from the internet, is
+described in [HTTPS for All Services with a Reverse Proxy](openwrt-raspberry-pi-4b-reverse-proxy-https).
