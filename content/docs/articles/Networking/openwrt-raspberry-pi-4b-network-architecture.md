@@ -499,7 +499,10 @@ flowchart LR
   else in the LAN. The server itself still answers at `http://10.0.0.196`, from the LAN directly and from the tunnel
   through the forwarding from `vpn` to `lan`.
 - **Its own firewall.** The server runs `ufw`, which only allows SSH from the LAN. LibreChat is reachable from the
-  proxy and the tunnel anyway, because Docker publishes its port 80 with rules of its own, which come before the rules of `ufw`.
+  proxy and the tunnel anyway, because Docker publishes its port 80 with rules of its own, which come before the rules
+  of `ufw`.
+- **Voice input.** Whisper, which turns recordings into text, runs in a Docker network inside the server without a way
+  out. The router does not see it, and it needs no name, port or rule.
 - **The internet.** There is no port forwarding to the server, and the zone `wan` drops everything towards the LAN.
 
 The [LibreChat article](openwrt-raspberry-pi-4b-librechat) describes the server itself, and what plain HTTP meant before
@@ -508,8 +511,8 @@ the proxy was there.
 ## Summary
 
 The router connects seven networks: the WAN, the LAN, the WireGuard tunnel, Docker's default bridge, and one Docker
-network each for BitTorrent, Gitea and the reverse proxy. Each of them is a firewall zone, and apart from the LAN and the tunnel, every
-zone gets exactly the ports it needs and nothing more. Names are resolved by dnsmasq for the LAN and the tunnel, and
-the servers in the LAN, my NAS and the LibreChat server, are reachable through WireGuard as long as their own firewalls
-accept the tunnel's addresses. The web interfaces of LibreChat, Gitea and qBittorrent share one reverse proxy with HTTPS,
-under names which only exist at home.
+network each for BitTorrent, Gitea and the reverse proxy. Each of them is a firewall zone, and apart from the LAN
+and the tunnel, every zone gets exactly the ports it needs and nothing more. Names are resolved by dnsmasq for the
+LAN and the tunnel, and the servers in the LAN, my NAS and the LibreChat server, are reachable through WireGuard as
+long as their own firewalls accept the tunnel's addresses. The web interfaces of LibreChat, Gitea and qBittorrent
+share one reverse proxy with HTTPS, under names which only exist at home.

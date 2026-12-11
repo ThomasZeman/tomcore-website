@@ -10,7 +10,8 @@ aiAssisted: true
 Docker Compose v5.8.0 and LibreChat v0.8.9. Updated in December 2026: the models come from the Claude API of
 Anthropic, and the first chat works. LibreChat is now opened at an address with HTTPS, which is described in
 [HTTPS for All Services with a Reverse Proxy](openwrt-raspberry-pi-4b-reverse-proxy-https). This article still shows the
-setup with plain HTTP, which works without a domain and is what the proxy builds on.
+setup with plain HTTP, which works without a domain and is what the proxy builds on. Voice input with Whisper was added
+as well.
 {{% /hint %}}
 
 This part of the series is about [LibreChat](https://www.librechat.ai/), an open source web interface for chatting
@@ -52,10 +53,10 @@ The PC is a Lenovo ThinkCentre M90q, a so-called tiny PC which needs about as mu
 | OS | Ubuntu 26.04.1 LTS, kernel 7.0.0-44-generic |
 | Network | Gigabit Ethernet in the LAN |
 
-This is far more than LibreChat needs. With all five containers running and nobody chatting, they use about 1.1GB
-of memory together, and the CPU is idle. It is worth mentioning that this is still not a machine for local models.
-Without a graphics card, only small models run, and they generate a few tokens per second at most. The heavy work
-stays at the provider.
+This is far more than LibreChat needs. With its five containers running and nobody chatting, they use about 1.1GB
+of memory together, and the CPU is idle. It is worth mentioning that this is still not a machine for local language
+models. Without a graphics card, only small ones run, and they generate a few tokens per second at most. The heavy work
+stays at the provider. The much smaller model for [voice input](#voice-input-with-whisper) does run on it.
 
 ## How it fits together
 
@@ -72,6 +73,7 @@ flowchart LR
     mongo["MongoDB 8.0"]
     meili["Meilisearch"]
     rag["RAG API and<br/>PostgreSQL with pgvector"]
+    whisper["Whisper<br/>speech to text"]
   end
   brlan -- "http://chat.lan" --> lc
   lanc -- "http://chat.lan" --> lc
@@ -80,6 +82,7 @@ flowchart LR
   lc --- mongo
   lc --- meili
   lc --- rag
+  lc --- whisper
   lc -. "HTTPS to the Claude API<br/>api.anthropic.com" .-> inet(("Internet"))
 {{< /mermaid >}}
 
@@ -343,6 +346,135 @@ ANTHROPIC_MODELS=claude-sonnet-5-5,claude-opus-5-5,claude-haiku-5-5
 I changed these two lines before I sent the key, so the script above already started the container with them. If they
 are changed later, the container has to be created again, as described in the section about `.env`.
 
+## Voice input with Whisper
+
+LibreChat has a microphone button for dictating a question. It needs HTTPS, because browsers do not give a website
+without it access to the microphone. Since the [reverse proxy](openwrt-raspberry-pi-4b-reverse-proxy-https) is there,
+this part works. But the first attempt on my phone still ended without any text: LibreChat showed that it was
+listening, and after submitting, nothing happened. There was no error message either.
+
+The reason is that LibreChat does not turn speech into text itself. By default, it leaves this to the speech
+recognition of the browser, and if the browser returns no words, LibreChat silently sends nothing. I did not find out
+why my phone returned nothing. Instead, I installed [Whisper](https://github.com/openai/whisper) on the server, an open
+source model for speech recognition. It does not depend on the phone or the browser, costs nothing per use, and the
+recordings stay at home.
+
+### 1. The model
+
+[Speaches](https://github.com/speaches-ai/speaches) is a server for Whisper models with the same interface as the one
+of OpenAI, which LibreChat supports. Its image for the CPU is a download of about 800MB and takes 3GB on the disk. The
+model `small` needs another 464MB. I downloaded the model once into a Docker volume, so that the server itself does not
+need the internet later:
+
+```shell
+user@m90q:~/librechat$ docker volume create librechat_speech-models
+user@m90q:~/librechat$ docker run --rm \
+  -v librechat_speech-models:/home/ubuntu/.cache/huggingface/hub \
+  ghcr.io/speaches-ai/speaches:0.8.3-cpu python -c \
+  "from huggingface_hub import snapshot_download as d
+print(d('Systran/faster-whisper-small'))"
+```
+
+If it succeeds, it prints the directory of the model. My first attempt ended with a connection error. The same command
+again picked up where it had stopped.
+
+### 2. The container
+
+These parts are added to `docker-compose.override.yml`:
+
+```yaml
+services:
+  api:
+    # In addition to the settings from above
+    networks:
+      - default
+      - speech
+  whisper:
+    container_name: whisper
+    image: ghcr.io/speaches-ai/speaches:0.8.3-cpu
+    environment:
+      # The model is already in the volume.
+      HF_HUB_OFFLINE: "1"
+      ENABLE_UI: "false"
+      LOG_LEVEL: info
+      WHISPER__INFERENCE_DEVICE: cpu
+      WHISPER__COMPUTE_TYPE: int8
+      WHISPER__CPU_THREADS: "6"
+      # Keep the model in memory.
+      WHISPER__TTL: "-1"
+    volumes:
+      - speech-models:/home/ubuntu/.cache/huggingface/hub:ro
+    restart: always
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 3g
+    pids_limit: 200
+    networks:
+      - speech
+networks:
+  speech:
+    internal: true
+volumes:
+  speech-models:
+    external: true
+    name: librechat_speech-models
+```
+
+- **The network `speech`** only contains LibreChat and Whisper. `internal: true` means that Docker gives it no way out,
+  so Whisper cannot send a recording anywhere. There is no published port either, only LibreChat can reach it.
+- **`WHISPER__COMPUTE_TYPE=int8`** lets the model calculate with smaller numbers, which is meant to be faster on a CPU
+  and to need less memory. The six threads are one per core.
+- **`WHISPER__TTL=-1`** keeps the model in memory. By default, it is unloaded after five minutes, and the next recording
+  would have to wait until it is loaded again.
+
+### 3. The settings of LibreChat
+
+This block goes to the end of `librechat.yaml`:
+
+```yaml
+speech:
+  stt:
+    allowedAddresses:
+      - "whisper:8000"
+    openai:
+      url: http://whisper:8000/v1/audio/transcriptions
+      # Whisper asks for no key, but the field is required.
+      apiKey: "not-needed"
+      model: Systran/faster-whisper-small
+  speechTab:
+    speechToText:
+      engineSTT: external
+```
+
+`allowedAddresses` is necessary, because LibreChat refuses to connect to private addresses otherwise. Without it, the
+request fails with HTTP 500. `engineSTT: external` makes Whisper the default for everybody. Whoever has already chosen
+an engine on a device keeps it there, and can change it in Settings → Speech.
+
+The containers are then started with the new settings. LibreChat only reads `librechat.yaml` at the start, so after a
+later change to this file alone, it needs a `docker compose restart api`:
+
+```shell
+user@m90q:~/librechat$ docker compose up -d whisper api
+```
+
+### 4. The test
+
+I tested Whisper on its own first, with a sentence which the speech synthesis of Windows had saved as `test.wav`:
+
+```shell
+user@m90q:~$ docker exec -i whisper sh -c 'cat > /tmp/test.wav' < ~/test.wav
+user@m90q:~$ docker exec whisper curl -s -F file=@/tmp/test.wav \
+  -F model=Systran/faster-whisper-small \
+  http://localhost:8000/v1/audio/transcriptions
+{"text":"What is the current water temperature at Balmoral Beach in Mosman?"}
+```
+
+A recording of eight seconds takes about three seconds, and Whisper uses about 550MB of memory. The text only appears
+after the recording has ended, not while speaking. The language is detected automatically, but so far, I have only tried
+English.
+
 ## Accounts
 
 Everybody in the family creates their own account on the login page, with a mail address and a password of their
@@ -474,6 +606,8 @@ used it for exactly this, see [HTTPS for All Services with a Reverse Proxy](open
 | `http://chat.lan` from the PC in the LAN | The login page |
 | `http://chat.lan` from the phone through the WireGuard tunnel | The login page |
 | `https://chat.home.example.com` through the reverse proxy | The login page, with a trusted certificate |
+| Microphone button, from the phone through the WireGuard tunnel | The spoken text, with Whisper |
+| Whisper to the internet and to the router | No connection |
 | Port 3080 after the change to port 80 | Connection refused |
 | `https://chat.lan` | Connection refused right away, no waiting |
 | Reboot of the server | All five containers back without any action, the login page answers |
@@ -492,7 +626,8 @@ used it for exactly this, see [HTTPS for All Services with a Reverse Proxy](open
   database and the file `.env`. Losing `.env` makes the API keys stored in the database unreadable, so it needs to
   be in the backup as well.
 - **Upgrades.** `latest` follows the releases, which means `docker compose pull` and `up -d` upgrade LibreChat to
-  whatever is current. Before each upgrade, I will read the release notes.
+  whatever is current. Before each upgrade, I will read the release notes. The version of Whisper is fixed in the
+  override file.
 
 ## Summary
 
@@ -500,5 +635,6 @@ LibreChat runs on a small separate PC in my LAN instead of the router, with Libr
 override for the stable image and port 80. The router gives it a fixed address, the name `chat.lan` and access
 through WireGuard, without a single new firewall rule. Without a certificate, the address has to be typed as
 `http://chat.lan`, and the login cookie must not be marked Secure. The
-[reverse proxy](openwrt-raspberry-pi-4b-reverse-proxy-https) I added later removes both limits. The models come from the Claude API of Anthropic:
-Claude Haiku, Sonnet and Opus 5.5, paid per use, with an API key which is only stored on the server.
+[reverse proxy](openwrt-raspberry-pi-4b-reverse-proxy-https) I added later removes both limits, and it allows
+voice input, which Whisper turns into text on the same PC. The models come from the Claude API of Anthropic: Claude
+Haiku, Sonnet and Opus 5.5, paid per use, with an API key which is only stored on the server.

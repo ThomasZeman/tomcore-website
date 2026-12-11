@@ -758,7 +758,7 @@ for Gitea and qBittorrent.
 
 ## Tests
 
-The names, from my Windows PC in the LAN and on the router:
+The names, from my Windows PC in the LAN, the phone and on the router:
 
 | Test | Result |
 |---|---|
@@ -766,6 +766,7 @@ The names, from my Windows PC in the LAN and on the router:
 | `http://chat.home.example.com` | Redirect to the same page on HTTPS |
 | `http://chat.lan` | Redirect to `https://chat.home.example.com` |
 | `http://gitea.lan/` and `http://torrent.lan:8080` | Still work as before |
+| `https://chat.home.example.com` on the phone, through the WireGuard tunnel | Works, including the microphone |
 | `home.example.com` on the router's DNS server | Still the WAN address |
 | `chat.home.example.com` on the public DNS server `1.1.1.1` | Does not exist |
 | Connection with TLS 1.1 | Refused |
@@ -788,8 +789,9 @@ And what the proxy can reach, with `nc -z -w 3` from inside its container:
 For the access key, I used the policy simulator of AWS (`aws iam simulate-principal-policy`). Changing the TXT record
 `_acme-challenge.home.example.com` is allowed. Changing the A record or a TXT record of `home.example.com` is denied.
 
-(Note: Two tests are still outstanding, opening the names on the phone through the WireGuard tunnel, and the microphone
-in LibreChat)
+Please note, HTTPS only gives LibreChat access to the microphone. On my phone, the speech recognition of the browser then
+still returned no text. What solved it is a Whisper server next to LibreChat, as described in the
+[LibreChat article](openwrt-raspberry-pi-4b-librechat#voice-input-with-whisper).
 
 ## Security considerations
 
