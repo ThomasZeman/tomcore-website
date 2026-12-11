@@ -472,8 +472,8 @@ user@m90q:~$ docker exec whisper curl -s -F file=@/tmp/test.wav \
 ```
 
 A recording of eight seconds takes about three seconds, and Whisper uses about 550MB of memory. The text only appears
-after the recording has ended, not while speaking. The language is detected automatically, but so far, I have only tried
-English.
+after the recording has ended, not while speaking. The language is detected automatically. I have tried English and
+German, and both worked fine.
 
 ## Accounts
 
