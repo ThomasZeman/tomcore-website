@@ -7,9 +7,8 @@ aiAssisted: true
 
 {{% hint info %}}
 **Built in November 2026** on a Lenovo ThinkCentre M90q with Ubuntu 26.04.1 LTS, kernel 7.0.0, Docker 29.10.0,
-Docker Compose v5.8.0 and LibreChat v0.8.9. The web interface, the accounts and the restart after a reboot work.
-AWS Bedrock is configured as the model provider, but my account does not have access to the Claude 5.5 models yet,
-so no model has answered in LibreChat so far. I will update this article once the first chat works.
+Docker Compose v5.8.0 and LibreChat v0.8.9. Updated in December 2026: the models come from the Claude API of
+Anthropic, and the first chat works.
 {{% /hint %}}
 
 This part of the series is about [LibreChat](https://www.librechat.ai/), an open source web interface for chatting
@@ -23,11 +22,10 @@ My first plan was to run LibreChat on the router itself, in Docker networks of i
 that plan. LibreChat now runs on a small separate PC in the LAN, and the router only provides three things for it: a
 fixed address, the name `chat.lan` and access from away through the
 [WireGuard server](openwrt-raspberry-pi-4b-wireguard). It is meant for the whole family, from the LAN or through
-the tunnel. It is not reachable from the internet, and it is not supposed to be. The models come from
-[AWS Bedrock](https://aws.amazon.com/bedrock/).
+the tunnel. It is not reachable from the internet, and it is not supposed to be. The models are the Claude models of
+[Anthropic](https://www.anthropic.com/), through their API.
 
-(Note: the user name and the host name in the prompts below are made up, as are the MAC address and the AWS account
-ID `123456789012`)
+(Note: the user name and the host name in the prompts below are made up, as is the MAC address)
 
 ## Why not on the router
 
@@ -80,7 +78,7 @@ flowchart LR
   lc --- mongo
   lc --- meili
   lc --- rag
-  lc -. "HTTPS to AWS Bedrock<br/>ap-southeast-2" .-> inet(("Internet"))
+  lc -. "HTTPS to the Claude API<br/>api.anthropic.com" .-> inet(("Internet"))
 {{< /mermaid >}}
 
 - **In the LAN, the router is not involved.** The PC, the phones and the server are in the same subnet, so a browser
@@ -194,8 +192,9 @@ A few notes on this file:
 - **Port 80.** The compose file publishes port 3080. `!override` replaces this list instead of adding to it, so port
   3080 is no longer published at all. Inside the container, LibreChat still listens on 3080.
 - **`librechat.yaml`** holds the advanced settings, such as custom model providers. The compose file does not
-  mount it, and without it, LibreChat logs an error on every start. For now, my file only contains two lines:
-  `version: 1.3.19` and `cache: true`.
+  mount it, and without it, LibreChat logs an error on every start. Besides `version: 1.3.19` and `cache: true`, my
+  file defines a preset for each of the three models under `modelSpecs`, with `web_search: true`. This switches on
+  the web search of Anthropic by default, which is billed per search on top of the tokens.
 - **The admin panel.** The compose file of v0.8.9 also starts an admin panel on port 3000, a web interface to manage
   users, groups, roles and settings. I do not need it yet. The profile `admin` keeps it from starting, unless I ask
   for it explicitly with `docker compose --profile admin up -d`.
@@ -219,8 +218,9 @@ These are the five containers, with their memory usage shortly after the start:
 | `vectordb` | `pgvector/pgvector:0.8.0-pg15-trixie` | PostgreSQL with pgvector, the storage of the RAG API | 65MB |
 
 Only LibreChat publishes a port. MongoDB, Meilisearch and PostgreSQL are only reachable inside the Docker network of
-the project. Please note, the RAG API needs an embedding model to index documents, and it has none yet. Document
-uploads will only work once a provider is connected.
+the project. Please note, the RAG API needs an embedding model to index documents, and it has none yet. Anthropic does
+[not offer one](https://platform.claude.com/docs/en/build-with-claude/embeddings), so this would need a second
+provider.
 
 All containers have `restart: always` in the compose file, and the Docker service itself starts at boot. So I did not
 have to set up anything else for a reboot. I rebooted the server, and a few seconds after SSH came back, all five
@@ -238,180 +238,108 @@ therefore always run:
 user@m90q:~/librechat$ docker compose up -d --force-recreate api
 ```
 
-## AWS Bedrock
+## The Claude API
 
-LibreChat does not run any model itself, it needs a provider. I use [AWS Bedrock](https://aws.amazon.com/bedrock/),
-which offers the models of many providers through one API and bills them per token on the AWS account. I already
-have an AWS account for the public name of my router, as described in
-[Dynamic DNS with AWS Route 53](openwrt-raspberry-pi-4b-ddns-route53), so there is no new contract and no second
-bill. LibreChat supports Bedrock directly, no plugin or proxy is needed.
+LibreChat does not run any model itself, it needs a provider. I use the
+[Claude API](https://platform.claude.com/docs/en/home) of Anthropic, which is billed per token. LibreChat supports it
+directly, no plugin or proxy is needed. The API has an account of its own, the
+[Claude Console](https://platform.claude.com/), and is paid with credit which I buy in advance.
 
-Before connecting anything, I checked whether Bedrock stores prompts on my account. It does this only if model
-invocation logging is configured, and the command returned nothing, so it is not:
-
-```shell
-me@pc:~$ aws bedrock get-model-invocation-logging-configuration \
-  --region ap-southeast-2
-```
+Before connecting anything, I checked what happens to the conversations. According to Anthropic, inputs and outputs
+of the API are [not used for training](https://privacy.claude.com/en/articles/7996868-is-my-data-used-for-model-training)
+by default, and they are
+[deleted within 30 days](https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data),
+with a few exceptions, for example if a conversation violates the usage policy.
 
 ### 1. The models
 
-Bedrock in Sydney (`ap-southeast-2`) offers the models of about a dozen providers, among them Anthropic, OpenAI,
-DeepSeek, Mistral, Qwen and xAI. The current models of Anthropic and OpenAI cannot be called by their plain model ID,
-but only through a so-called inference profile, which decides where the request is processed. These are the ones
-available to my account:
+I keep the selection in LibreChat short, so that the family does not have to choose between a dozen models. These are
+the three I offer, with the [prices](https://platform.claude.com/docs/en/about-claude/pricing) of December 2026 in US
+dollars per million tokens:
 
-```shell
-me@pc:~$ aws bedrock list-inference-profiles --region ap-southeast-2 \
-  --query 'inferenceProfileSummaries[].inferenceProfileId' --output text
-```
-
-For Claude, there are two kinds of profiles. `au.` profiles keep the requests in Australia, `global.` profiles may
-process them anywhere in the world. I keep the selection in LibreChat short, so that the family does not have to
-choose between a dozen models. These are the three I offer, with the prices for Sydney from the AWS Price List API in
-November 2026, in US dollars per million tokens:
-
-| Model | Inference profile | Input | Output |
+| Model | Model ID | Input | Output |
 |---|---|---|---|
-| Claude Haiku 5.5 | `global.anthropic.claude-haiku-5-5` | $0.10 | $0.50 |
-| Claude Sonnet 5.5 | `global.anthropic.claude-sonnet-5-5` | $2.00 | $10.00 |
-| Claude Opus 5.5 | `global.anthropic.claude-opus-5-5` | $4.00 | $20.00 |
+| Claude Haiku 5.5 | `claude-haiku-5-5` | $0.10 | $0.50 |
+| Claude Sonnet 5.5 | `claude-sonnet-5-5` | $2.00 | $10.00 |
+| Claude Opus 5.5 | `claude-opus-5-5` | $4.00 | $20.00 |
 
-The `au.` profiles cost exactly 10% more. I first configured them, and then switched to `global.` for all three
-models, since keeping the requests in Australia is not worth the extra cost to me. A typical
-question with a medium-length answer of about 2,000 input and 500 output tokens costs about one US cent with Sonnet.
-Keep in mind that every answer sends the whole conversation so far as input again, so long conversations get more
-expensive per message.
+A typical question with a medium-length answer of about 2,000 input and 500 output tokens costs about one US cent
+with Sonnet. Keep in mind that every answer sends the whole conversation so far as input again, so long conversations
+get more expensive per message.
 
-(Note: Haiku also has a higher price for very long requests, the Price List API lists it as "Long Context". I did
-not find out where the limit is)
+(Note: Haiku costs five times as much for requests with more than 100,000 input tokens. Sonnet and Opus have the same
+price for any length)
 
-I also wanted to offer one model of OpenAI. Bedrock has the current GPT models as well, but only through `global.`
-profiles, and GPT-6.2 Sol costs the same as Sonnet. I added it at first and took it out again, because my account has
-no access to it, and unlike the Claude models, the Bedrock console offers no way to request access.
+### 2. The API key
 
-### 2. An IAM user which may only call these models
+LibreChat gets an API key of its own, which I created in the Claude Console under **Keys** → **API keys**. Two
+settings are worth a look:
 
-LibreChat gets an AWS key of its own, which belongs to an IAM user without any other rights. If the key ever leaks,
-it can call these three models and nothing else. The policy allows the two actions LibreChat needs to send a request
-and to stream the answer:
-
-```json
-{
-  "Version": "2012-10-17",
-  "Statement": [{
-    "Sid": "InvokeGlobalProfiles",
-    "Effect": "Allow",
-    "Action": [
-      "bedrock:InvokeModel",
-      "bedrock:InvokeModelWithResponseStream"
-    ],
-    "Resource": [
-      "arn:aws:bedrock:ap-southeast-2:123456789012:inference-profile/global.anthropic.claude-haiku-*",
-      "arn:aws:bedrock:ap-southeast-2:123456789012:inference-profile/global.anthropic.claude-sonnet-*",
-      "arn:aws:bedrock:ap-southeast-2:123456789012:inference-profile/global.anthropic.claude-opus-*",
-      "arn:aws:bedrock:*::foundation-model/anthropic.claude-haiku-*",
-      "arn:aws:bedrock:*::foundation-model/anthropic.claude-sonnet-*",
-      "arn:aws:bedrock:*::foundation-model/anthropic.claude-opus-*",
-      "arn:aws:bedrock:::foundation-model/anthropic.claude-haiku-*",
-      "arn:aws:bedrock:::foundation-model/anthropic.claude-sonnet-*",
-      "arn:aws:bedrock:::foundation-model/anthropic.claude-opus-*"
-    ]
-  }]
-}
-```
-
-A request through an inference profile is checked against three kinds of resources: the profile itself in my region,
-the model in the region where the request ends up, and for `global.` profiles also the model without any region. That
-is why every model appears three times. The wildcards cover the different versions of Haiku, Sonnet and Opus, but no
-other model family.
-
-I saved the policy as `bedrock-policy.json` and created the user with it:
-
-```shell
-me@pc:~$ aws iam create-user --user-name librechat-bedrock
-me@pc:~$ aws iam put-user-policy --user-name librechat-bedrock \
-  --policy-name invoke-global-models \
-  --policy-document file://bedrock-policy.json
-```
+- **Expires** is set to 30 days by default. LibreChat would simply stop answering after a month, so I chose a custom
+  date one year ahead. The key can also be created without an expiry date, but then a leaked key works until somebody
+  notices and deletes it.
+- **Scope** limits the key to one workspace. I only have the default one. Such a key cannot use the Admin API.
 
 ### 3. The key goes straight into `.env`
 
-The access key of the user is only shown once, when it is created. I did not want it in my terminal history or on
-my screen, so I sent it directly from the AWS CLI on my PC to the server, where it is appended to `.env`:
+The key is only shown once, when it is created. I did not want it in my terminal history or on my screen, so I wrote
+a small script on the server, which reads the key from its standard input. It checks the key with a request to the
+API first, and only if Anthropic accepts it, the script writes it to `.env` and creates the container again:
 
 ```shell
-me@pc:~$ aws iam create-access-key --user-name librechat-bedrock \
-  --query 'AccessKey.[AccessKeyId,SecretAccessKey]' --output text \
-  | tr -d '\r' | ssh user@m90q 'read -r KID SECRET; cd ~/librechat \
-  && printf "BEDROCK_AWS_ACCESS_KEY_ID=%s\n" "$KID" >> .env \
-  && printf "BEDROCK_AWS_SECRET_ACCESS_KEY=%s\n" "$SECRET" >> .env'
+#!/usr/bin/env bash
+# ~/set-anthropic-key.sh
+set -euo pipefail
+umask 077
+KEY=$(tr -cd 'A-Za-z0-9_-')
+if [[ ! $KEY =~ ^sk-ant-[A-Za-z0-9_-]{40,200}$ ]]; then
+  echo "This is not an Anthropic API key. Nothing changed."
+  exit 1
+fi
+cd ~/librechat
+status=$(printf 'header = "x-api-key: %s"\n' "$KEY" \
+  | curl -sS -o /dev/null -w '%{http_code}' -K - \
+    -H 'anthropic-version: 2023-06-01' \
+    https://api.anthropic.com/v1/models)
+if [[ $status != 200 ]]; then
+  echo "Anthropic rejected the key (HTTP $status). Nothing changed."
+  exit 1
+fi
+export KEY
+tmp=$(mktemp .env.tmp.XXXXXX)
+awk '/^ANTHROPIC_API_KEY=/ { print "ANTHROPIC_API_KEY=" ENVIRON["KEY"]; next }
+  { print }' .env > "$tmp"
+mv "$tmp" .env
+unset KEY
+docker compose up -d --force-recreate api
 ```
 
-It is worth mentioning that `tr -d '\r'` is not optional on Windows. My first attempt did not have it, and the AWS
-CLI for Windows ends its text output with a carriage return. The secret then had 41 characters instead of 40, the last
-one invisible, and AWS would have rejected every request with it. I only noticed because I checked the length of the
-stored value before using it.
+With the key copied in the Claude Console, I sent it from the clipboard of my PC to the script:
+
+```shell
+PS C:\> Get-Clipboard | ssh user@m90q ./set-anthropic-key.sh
+```
+
+Two details in the script are there for a reason. `tr` removes everything which cannot be part of a key, such as the
+line break which PowerShell adds at the end. And `curl` reads the header with the key from its standard input (`-K -`),
+because the arguments of a command are visible in the process list of the server.
 
 ### 4. The settings
 
-Together with the key, these lines in `.env` connect LibreChat to Bedrock:
+Together with the key, these lines in `.env` connect LibreChat to the Claude API:
 
 ```text
-ENDPOINTS=bedrock
-BEDROCK_AWS_DEFAULT_REGION=ap-southeast-2
-BEDROCK_AWS_MODELS=global.anthropic.claude-sonnet-5-5,global.anthropic.claude-opus-5-5,global.anthropic.claude-haiku-5-5
+ENDPOINTS=anthropic
+ANTHROPIC_MODELS=claude-sonnet-5-5,claude-opus-5-5,claude-haiku-5-5
 ```
 
-- **`ENDPOINTS=bedrock`** limits the selection in the web interface to Bedrock. Without it, LibreChat also shows the
-  providers from the example file, for example OpenAI with a field where each user would have to enter a key of
-  their own.
-- **`BEDROCK_AWS_MODELS`** is the list in the dropdown, in this order. The first one, Sonnet, is the default.
-  Without the list, LibreChat offers every model it knows for Bedrock, including ones my IAM user may not call.
+- **`ENDPOINTS=anthropic`** limits the selection in the web interface to Anthropic. Without it, LibreChat also shows
+  the other providers from the example file, for example OpenAI with a field where each user would have to enter a key
+  of their own.
+- **`ANTHROPIC_MODELS`** is the list in the dropdown. Without it, LibreChat offers every Claude model it knows.
 
-As described in the section about `.env` above, the container has to be created again afterwards with
-`docker compose up -d --force-recreate api`.
-
-### 5. Waiting for AWS
-
-When I sent the first test requests, every model answered with the same error, also for my own administrator
-account:
-
-```text
-An error occurred (AccessDeniedException) when calling the Converse operation:
-Your account is currently being verified. Verification normally takes less
-than 2 hours. Until your account is verified, you may not have access to this
-operation.
-```
-
-This is a check of AWS for the whole account and has nothing to do with LibreChat or the IAM user. Until it was
-finished, I could at least test the IAM policy. With the key of `librechat-bedrock`, the models from the table above
-pass IAM and only run into the block of AWS, while other models are rejected by IAM itself:
-
-| Model | Result with the key of `librechat-bedrock` |
-|---|---|
-| The models from the table above | "is not available for this account", blocked by AWS |
-| Another Claude model family | "is not authorized to perform: bedrock:InvokeModel", rejected by IAM |
-| An `au.` profile | "is not authorized to perform: bedrock:InvokeModel", rejected by IAM |
-
-The verification was finished the same day, but that was only the first of three hurdles. With my administrator
-account, I then tried a range of models:
-
-| Models | Result |
-|---|---|
-| Claude Sonnet 4.6 (`global.`), Claude Haiku 4.5 (`au.`), Amazon Nova Micro | An answer |
-| Claude Haiku 4.5 (`global.`) | "Model use case details have not been submitted for this account" |
-| Claude 5 and 5.5, Claude Opus 4.8, GPT-5.5 and all GPT-6 models | "is not available for this account", with a reference to AWS Sales |
-
-The second hurdle is a short form about the intended use, which Anthropic requires once per account before its models
-can be used. It is in the Bedrock console, in the **Model catalog** on the page of an Anthropic model. The third one
-is the newest and largest models, which AWS only unlocks for an account on request. I requested access to the three
-Claude 5.5 models in the console. Right after the request, they were still blocked. For the GPT models, the console
-did not offer a request at all, which is why I took GPT-6.2 Sol out again.
-
-It is worth mentioning that the error message does not say why a model is not available. My interpretation is that
-AWS keeps the newest models back for new accounts without any usage history, since older models work on the same
-account.
+I changed these two lines before I sent the key, so the script above already started the container with them. If they
+are changed later, the container has to be created again, as described in the section about `.env`.
 
 ## Accounts
 
@@ -538,18 +466,15 @@ year, and for now, typing `http://` is good enough.
 | `https://chat.lan` | Connection refused right away, no waiting |
 | Reboot of the server | All five containers back without any action, the login page answers |
 | Log in, reload the page | Not tested yet |
-| Bedrock invocation logging | Not configured, prompts are not stored on the AWS account |
-| IAM user with the three Claude 5.5 models | Allowed by IAM, blocked by AWS |
-| IAM user with other models | Rejected by IAM |
-| Claude Sonnet 4.6 with my administrator account | An answer, so Bedrock itself works on the account |
-| Chat with a model in LibreChat | Not possible yet, the Claude 5.5 models are not unlocked for my account |
+| Key script with something else than a key | Rejected, `.env` unchanged |
+| Claude Haiku, Sonnet and Opus 5.5 with the key, sent from the server with `curl` | All three answer |
+| Chat in LibreChat with Claude Sonnet 5.5 | An answer |
 
 ## Open points
 
-- **Access to the Claude 5.5 models.** The request is submitted. Once AWS has unlocked them, I will test all three
-  through LibreChat. Until then, Claude Sonnet 4.6 would work as a temporary model, if the family does not want to
-  wait.
-- **Spending limits.** An AWS Budgets alert, and possibly the token limits per user which LibreChat offers.
+- **Spending limits.** Auto-reload is switched off in the Claude Console, so no new credit is bought automatically. I
+  might also use the token limits per user which LibreChat offers.
+- **The expiry date of the key.** Before the year is over, I have to create a new key and send it to the server.
 - **Registration.** It is still open. It gets switched off once the family has registered.
 - **Backups.** Nothing backs up the server yet. The important parts are the directory `data-node` with the MongoDB
   database and the file `.env`. Losing `.env` makes the API keys stored in the database unreadable, so it needs to
@@ -562,6 +487,5 @@ year, and for now, typing `http://` is good enough.
 LibreChat runs on a small separate PC in my LAN instead of the router, with LibreChat's own compose file and an
 override for the stable image and port 80. The router gives it a fixed address, the name `chat.lan` and access
 through WireGuard, without a single new firewall rule. Since there is no certificate, the address has to be typed as
-`http://chat.lan`, and the login cookie must not be marked Secure. The models come from AWS Bedrock: Claude Haiku,
-Sonnet and Opus 5.5 through `global.` inference profiles, with an IAM user which may only call these three models. As
-soon as AWS has unlocked them for my account, the family can start chatting.
+`http://chat.lan`, and the login cookie must not be marked Secure. The models come from the Claude API of Anthropic:
+Claude Haiku, Sonnet and Opus 5.5, paid per use, with an API key which is only stored on the server.
